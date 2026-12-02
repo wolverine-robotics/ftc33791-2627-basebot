@@ -71,57 +71,71 @@ public class PollenDetector {
     }
 
     // ---------------- settings (chainable; call before start()) ----------------
-    public PollenDetector setPipeline(int pipelineIndex) {
+    public PollenDetector setPipeline(int pipelineIndex) 
+    {
         this.pipeline = pipelineIndex;
         return this;
     }
 
     /** How often the Limelight is asked for results. Default 30. Applied at start(). */
-    public PollenDetector setPollRateHz(int hz) {
+    public PollenDetector setPollRateHz(int hz) 
+    {
         this.pollRateHz = Math.max(1, hz);
         return this;
     }
 
     /** Re-polls after a "none" that follows a successful look (flicker guard). 0 turns it off. */
-    public PollenDetector setRepollAttempts(int attempts) {
+    public PollenDetector setRepollAttempts(int attempts) 
+    {
         this.repollAttempts = Math.max(0, attempts);
         return this;
     }
 
     /** Results older than this (ms) are treated as "no data". */
-    public PollenDetector setMaxStalenessMs(long ms) {
+    public PollenDetector setMaxStalenessMs(long ms) 
+    {
         this.maxStalenessMs = ms;
         return this;
     }
 
     /** Calibration values (height, pitch, yaw, offsets, ball size) used for the distance math. */
-    public PollenDistanceConversion.Config config() {
+    public PollenDistanceConversion.Config config() 
+    {
         return conversion.config();
     }
 
     // ---------------- lifecycle ----------------
     /** Start the Limelight. Safe to call twice. */
-    public PollenDetector start() {
-        if (running) return this;
-        if (limelight == null) limelight = hardwareMap.get(Limelight3A.class, deviceName);
+    public PollenDetector start() 
+    {
+        if (running) 
+            return this;
+
+        if (limelight == null) 
+            limelight = hardwareMap.get(Limelight3A.class, deviceName);
+
         limelight.pipelineSwitch(pipeline);
         limelight.setPollRateHz(pollRateHz);
         limelight.start();
         found.clear();
         hadPollen = false;
         running = true;
+
         return this;
     }
 
     /** Stop the Limelight. The last results stay readable. */
-    public void stop() {
-        if (running) {
+    public void stop() 
+    {
+        if (running) 
+        {
             limelight.stop();
             running = false;
         }
     }
 
-    public boolean isRunning() {
+    public boolean isRunning()
+    {
         return running;
     }
 
@@ -130,15 +144,22 @@ public class PollenDetector {
      * One look, for loops. Refreshes the results and returns true if at least one pollen is visible.
      * Returns false immediately if start() has not been called.
      */
-    public boolean update() {
-        if (!running) return false;
+    public boolean update() 
+    {
+        if (!running) 
+            return false;
+
         boolean ok = readOnce();
-        if (!ok && hadPollen) {                         // flicker guard: pollen just vanished, look again
-            for (int i = 0; i < repollAttempts && !ok; i++) {
+
+        if (!ok && hadPollen) 
+        {                         // flicker guard: pollen just vanished, look again
+            for (int i = 0; i < repollAttempts && !ok; i++)
+            {
                 if (!sleepMs(frameMs())) break;
                 ok = readOnce();
             }
         }
+
         hadPollen = ok;
         return ok;
     }
@@ -148,90 +169,127 @@ public class PollenDetector {
      * pollen is seen or timeoutMs passes, then stops the Limelight again if it started it.
      * Allow at least ~500 ms when the camera has to start up. Results stay readable afterwards.
      */
-    public boolean look(long timeoutMs) {
+    public boolean look(long timeoutMs)
+     {
         boolean startedHere = !running;
-        if (startedHere) start();
+
+        if (startedHere)
+            start();
         long deadline = System.nanoTime() + timeoutMs * 1000000L;
+
         boolean ok;
-        while (true) {
+
+        while (true)
+        {
             ok = readOnce();
-            if (ok || System.nanoTime() >= deadline) break;
-            if (!sleepMs(frameMs())) break;
+
+            if (ok || System.nanoTime() >= deadline) 
+                break;
+            if (!sleepMs(frameMs())) 
+                break;
         }
+
         hadPollen = ok;
-        if (startedHere) stop();
+        if (startedHere) 
+            stop();
+
         return ok;
     }
 
     // ---------------- results (valid after update() / look()) ----------------
-    public boolean hasPollen() {
+    public boolean hasPollen()
+    {
         return found.count > 0;
     }
 
-    public int count() {
+    public int count()
+    {
         return found.count;
     }
 
     /** X of pollen i (inches right), nearest = 0. NaN if there is no pollen i. */
-    public double x(int i) {
+    public double x(int i)
+    {
         return (i >= 0 && i < found.count) ? found.x[i] : Double.NaN;
     }
 
     /** Y of pollen i (inches forward), nearest = 0. NaN if there is no pollen i. */
-    public double y(int i) {
+    public double y(int i)
+    {
         return (i >= 0 && i < found.count) ? found.y[i] : Double.NaN;
     }
 
     /** Straight-line floor distance to pollen i from the output origin. NaN if none. */
-    public double rangeIn(int i) {
+    public double rangeIn(int i)
+    {
         return (i >= 0 && i < found.count) ? found.rangeIn[i] : Double.NaN;
     }
 
-    public double nearestX() {
+    public double nearestX()
+    {
         return x(0);
     }
 
-    public double nearestY() {
+    public double nearestY()
+    {
         return y(0);
     }
 
-    public double nearestRangeIn() {
+    public double nearestRangeIn()
+    {
         return rangeIn(0);
     }
 
     /** Angle to the nearest pollen from straight ahead, degrees, right = positive. NaN if none. */
-    public double nearestBearingDeg() {
+    public double nearestBearingDeg()
+    {
         return found.count > 0 ? Math.toDegrees(Math.atan2(found.x[0], found.y[0])) : Double.NaN;
     }
 
     /** Raw results, nearest first (x[], y[], rangeIn[], count). */
-    public PollenDistanceConversion.Buffer results() {
+    public PollenDistanceConversion.Buffer results()
+    {
         return found;
     }
 
     // ---------------- internals ----------------
-    private boolean readOnce() {
+    private boolean readOnce()
+    {
         found.clear();
         LLResult result = limelight.getLatestResult();
-        if (result == null || !result.isValid()) return false;
-        if (result.getStaleness() > maxStalenessMs) return false;
+
+        if (result == null || !result.isValid())
+            return false;
+
+        if (result.getStaleness() > maxStalenessMs)
+            return false;
+
         List<LLResultTypes.ColorResult> blobs = result.getColorResults();
-        for (int i = 0; i < blobs.size(); i++) {      // index loop: no iterator allocated
+
+        for (int i = 0; i < blobs.size(); i++)
+        {      // index loop: no iterator allocated
             LLResultTypes.ColorResult c = blobs.get(i);
             conversion.addTo(found, c.getTargetXDegrees(), c.getTargetYDegrees());
         }
+
         return found.count > 0;
     }
 
-    private long frameMs() {
+    private long frameMs()
+    {
         return Math.max(1, 1000 / pollRateHz);
     }
 
-    private static boolean sleepMs(long ms) {
-        try {
+    private static boolean sleepMs(long ms)
+    {
+        try
+        {
             Thread.sleep(ms);
+
             return true;
-        } catch (InterruptedException e) {
+        } 
+        catch (InterruptedException e)
+        {
             Thread.currentThread().interrupt();   // opmode is stopping: let the caller bail out
             return false;
         }

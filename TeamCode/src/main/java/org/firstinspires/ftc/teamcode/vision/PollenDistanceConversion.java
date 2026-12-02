@@ -45,7 +45,8 @@ public class PollenDistanceConversion {
         /** Pollen diameter, inches. */
         public double ballDiameterIn = 2.8;
 
-        public Config copy() {
+        public Config copy() 
+        {
             Config c = new Config();
             c.cameraHeightIn = cameraHeightIn;
             c.cameraPitchDownDeg = cameraPitchDownDeg;
@@ -59,7 +60,8 @@ public class PollenDistanceConversion {
         }
 
         /** Lines to paste back into this file's defaults after a refit. */
-        public String toJavaSnippet() {
+        public String toJavaSnippet() 
+        {
             return String.format(Locale.US,
                     "cameraHeightIn = %.3f;%ncameraPitchDownDeg = %.3f;%ncameraYawDeg = %.3f;%n"
                             + "cameraOffsetRightIn = %.3f;%ncameraOffsetForwardIn = %.3f;%n"
@@ -78,33 +80,42 @@ public class PollenDistanceConversion {
         public final double[] rangeIn;  // straight-line floor distance from the output origin
         public int count = 0;
 
-        public Buffer(int capacity) {
+        public Buffer(int capacity) 
+        {
             x = new double[capacity];
             y = new double[capacity];
             rangeIn = new double[capacity];
         }
 
-        public void clear() {
+        public void clear() 
+        {
             count = 0;
         }
 
         /** Insert keeping nearest first. If full, a ball farther than the last one is dropped. */
-        public void add(double xIn, double yIn) {
+        public void add(double xIn, double yIn) 
+        {
             double r = Math.hypot(xIn, yIn);
             int cap = x.length;
             int i;
-            if (count < cap) {
+            if (count < cap) 
                 i = count++;
-            } else {
-                if (r >= rangeIn[cap - 1]) return;
+            else 
+                {
+                if (r >= rangeIn[cap - 1]) 
+                    return;
+
                 i = cap - 1;
             }
-            while (i > 0 && rangeIn[i - 1] > r) {
+
+            while (i > 0 && rangeIn[i - 1] > r) 
+            {
                 x[i] = x[i - 1];
                 y[i] = y[i - 1];
                 rangeIn[i] = rangeIn[i - 1];
                 i--;
             }
+
             x[i] = xIn;
             y[i] = yIn;
             rangeIn[i] = r;
@@ -117,22 +128,29 @@ public class PollenDistanceConversion {
     private final Config cfg;
     private final double[] scratch = new double[2];
 
-    public PollenDistanceConversion() {
+    public PollenDistanceConversion()
+    {
         this(new Config());
     }
 
-    public PollenDistanceConversion(Config cfg) {
+    public PollenDistanceConversion(Config cfg)
+    {
         this.cfg = cfg;
     }
 
-    public Config config() {
+    public Config config()
+    {
         return cfg;
     }
 
     /** Convert one blob (tx/ty degrees) and add it to the buffer. False if the ray never hits the floor. */
-    public boolean addTo(Buffer out, double txDeg, double tyDeg) {
-        if (!toFloor(cfg, txDeg, tyDeg, scratch)) return false;
+    public boolean addTo(Buffer out, double txDeg, double tyDeg)
+    {
+        if (!toFloor(cfg, txDeg, tyDeg, scratch))
+            return false;
+
         out.add(scratch[0], scratch[1]);
+
         return true;
     }
 
@@ -140,22 +158,29 @@ public class PollenDistanceConversion {
     //  CORE MATH
     // =====================================================================
     /** Writes X,Y (inches) into out[0], out[1]. Returns false if the ray points at/above the horizon. */
-    public static boolean toFloor(Config c, double txDeg, double tyDeg, double[] out) {
+    public static boolean toFloor(Config c, double txDeg, double tyDeg, double[] out) 
+    {
         double th = Math.toRadians(c.cameraPitchDownDeg);
         double s = Math.sin(th);
         double co = Math.cos(th);
         double x = Math.tan(Math.toRadians(txDeg + c.txOffsetDeg));
         double y = Math.tan(Math.toRadians(tyDeg + c.tyOffsetDeg));
+
         double fwdRate = co + s * y;     // forward travel per unit of camera depth
         double upRate = -s + co * y;     // vertical travel per unit of camera depth
         double dz = c.ballDiameterIn / 2.0 - c.cameraHeightIn; // ball center vs camera (negative = below)
-        if (dz >= -1e-9 || upRate >= -1e-9) return false;
+        
+        if (dz >= -1e-9 || upRate >= -1e-9) 
+            return false;
+
         double t = dz / upRate;
         double xc = t * x;
         double yc = t * fwdRate;
         double psi = Math.toRadians(c.cameraYawDeg);
+
         out[0] = xc * Math.cos(psi) + yc * Math.sin(psi) + c.cameraOffsetRightIn;
         out[1] = -xc * Math.sin(psi) + yc * Math.cos(psi) + c.cameraOffsetForwardIn;
+
         return true;
     }
 
@@ -163,13 +188,18 @@ public class PollenDistanceConversion {
     //  CALIBRATION (offline / PC use; never called by the robot at runtime)
     //  pts rows: {txDeg, tyDeg, measuredXIn, measuredYIn}
     // =====================================================================
-    public static double rmsErrorIn(Config c, double[][] pts) {
+    public static double rmsErrorIn(Config c, double[][] pts)
+    {
         double[] o = new double[2];
         double sum = 0;
-        for (double[] p : pts) {
-            if (toFloor(c, p[0], p[1], o)) {
+        for (double[] p : pts)
+            {
+            if (toFloor(c, p[0], p[1], o))
+            {
                 sum += (o[0] - p[2]) * (o[0] - p[2]) + (o[1] - p[3]) * (o[1] - p[3]);
-            } else {
+            }
+            else
+            {
                 sum += 1e4;
             }
         }
@@ -177,51 +207,68 @@ public class PollenDistanceConversion {
     }
 
     /** Fit the chosen parameters (pitch, height, yaw, forward offset) to ruler-measured points. */
-    public static Config fit(Config start, double[][] pts,
-                             boolean pitch, boolean height, boolean yaw, boolean fwd) {
+    public static Config fit(Config start, double[][] pts, boolean pitch, boolean height, boolean yaw, boolean fwd)
+    {
         final boolean[] on = {pitch, height, yaw, fwd};
-        double[] p = {start.cameraPitchDownDeg, start.cameraHeightIn, start.cameraYawDeg,
-                start.cameraOffsetForwardIn};
+        double[] p = {start.cameraPitchDownDeg, start.cameraHeightIn, start.cameraYawDeg, start.cameraOffsetForwardIn};
         double[] step = {2.0, 1.0, 1.0, 2.0};
         double best = cost(start, p, pts);
-        for (int iter = 0; iter < 20000; iter++) {
+
+        for (int iter = 0; iter < 20000; iter++)
+        {
             boolean improved = false;
-            for (int i = 0; i < 4; i++) {
-                if (!on[i]) continue;
-                for (int dir = -1; dir <= 1; dir += 2) {
+            for (int i = 0; i < 4; i++)
+            {
+                if (!on[i])
+                    continue;
+
+                for (int dir = -1; dir <= 1; dir += 2)
+                {
                     double[] q = p.clone();
                     q[i] += dir * step[i];
                     double cq = cost(start, q, pts);
-                    if (cq < best - 1e-12) {
+
+                    if (cq < best - 1e-12)
+                    {
                         p = q;
                         best = cq;
                         improved = true;
                     }
                 }
             }
-            if (!improved) {
+            if (!improved)
+            {
                 boolean tiny = true;
-                for (int i = 0; i < 4; i++) {
+
+                for (int i = 0; i < 4; i++)
+                {
                     step[i] *= 0.5;
                     if (step[i] > 1e-5) tiny = false;
                 }
-                if (tiny) break;
+                if (tiny)
+                    break;
             }
         }
         return apply(start, p);
     }
 
-    private static Config apply(Config base, double[] p) {
+    private static Config apply(Config base, double[] p)
+    {
         Config c = base.copy();
+
         c.cameraPitchDownDeg = p[0];
         c.cameraHeightIn = p[1];
         c.cameraYawDeg = p[2];
         c.cameraOffsetForwardIn = p[3];
+
         return c;
     }
 
-    private static double cost(Config base, double[] p, double[][] pts) {
-        if (p[0] < 0 || p[0] > 89 || p[1] < 0.5 || Math.abs(p[2]) > 45 || Math.abs(p[3]) > 40) return 1e9;
+    private static double cost(Config base, double[] p, double[][] pts)
+    {
+        if (p[0] < 0 || p[0] > 89 || p[1] < 0.5 || Math.abs(p[2]) > 45 || Math.abs(p[3]) > 40)
+            return 1e9;
+
         return rmsErrorIn(apply(base, p), pts);
     }
 }

@@ -1,7 +1,5 @@
 package org.firstinspires.ftc.teamcode.vision;
 
-import android.util.Size;
-
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
@@ -24,52 +22,69 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-public final class Larplight {
+/**
+ * Larplight — Arducam UC-852 (OV9782) AprilTag cluster detector for BIOBUZZ.
+ * <p>
+ * Uses the SDK 12 {@link AprilTagProcessor} with the BIOBUZZ game database to detect
+ * 4-tag clusters on each HIVE cell. Outputs a smoothed bot pose, cell orientation
+ * (UP = scorable, DOWN = tilted away), and per-cluster data.
+ * <p>
+ * <b>Typical usage:</b>
+ * <pre>
+ * Larplight vision = new Larplight(hardwareMap).init();
+ * while (opModeIsActive()) {
+ *     vision.update();
+ *     if (vision.hasTarget) { ... }
+ *     int[] redTags = vision.getUprightCellTagsForAlliance("red");
+ * }
+ * vision.close();
+ * </pre>
+ */
+public class Larplight {
 
-    public static final class Cluster {
-        public int cellIndex;
-        public double tx, ty, rangeIn;
-        public double robotX, robotY, robotHeading;
-        public double percentFound;
-        public boolean upright;
-        public boolean valid;
+    // ---------------- data holders ----------------
+
+    /** Single detected cluster (one HIVE cell). */
+    public static class Cluster {
+        public int cellIndex;           // 0..3
+        public double tx, ty;           // bearing angles (deg)
+        public double rangeIn;          // distance from camera (in)
+        public double robotX, robotY, robotHeading; // field-relative pose from this cluster
+        public double percentFound;     // % of 4 tags visible
+        public boolean upright;         // true = cell is UP (scorable)
+        public boolean valid;           // true = full pose computed
         public String note = "";
     }
 
-    public static final class BotPose {
-        public double x, y, heading;
+    /** Smoothed robot pose from multiple clusters. */
+    public static class BotPose {
+        public double x, y, heading;    // field coords (in, deg)
         public boolean valid;
-        public int clusterCount;
-        public double timestamp;
+        public int clusterCount;        // clusters used in average
+        public double timestamp;        // System.currentTimeMillis()
     }
 
     public enum CellOrientation { UP, DOWN }
 
+    // ---------------- constants ----------------
+
     private static final int[] OPPOSITE_CELL = {1, 0, 3, 2};
-    private final CellOrientation[] lastKnownState = new CellOrientation[4];
-    private final int[] cellOrientationConfidence = new int[4];
     private static final int CONFIDENCE_MAX = 3;
 
-    public Larplight(HardwareMap hardwareMap) {
-        this.hardwareMap = hardwareMap;
-        resetCellStates();
-    }
+    // ---------------- state ----------------
 
-    public void resetCellStates() {
-        lastKnownState[0] = CellOrientation.UP;
-        lastKnownState[1] = CellOrientation.DOWN;
-        lastKnownState[2] = CellOrientation.DOWN;
-        lastKnownState[3] = CellOrientation.UP;
-        for (int i = 0; i < 4; i++) cellOrientationConfidence[i] = CONFIDENCE_MAX;
-    }
+    private final CellOrientation[] lastKnownState = new CellOrientation[4];
+    private final int[] cellOrientationConfidence = new int[4];
 
-    public boolean hasTarget;
-    public int tid = -1;
-    public double tx, ty, rangeIn;
+    public boolean hasTarget = false;
+    public int tid = -1;                // cellIndex of chosen target
+    public double tx, ty, rangeIn;      // target bearing/distance
     public final List<Cluster> clusters = new ArrayList<>();
     public final BotPose botPose = new BotPose();
     public double fps;
     public long frames;
+
+    // ---------------- hardware ----------------
 
     private final HardwareMap hardwareMap;
     private VisionPortal portal;
@@ -80,6 +95,23 @@ public final class Larplight {
     private double exposureMs = Double.NaN;
     private int gain = -1;
 
+    // ---------------- lifecycle ----------------
+
+    public Larplight(HardwareMap hardwareMap) {
+        this.hardwareMap = hardwareMap;
+        resetCellStates();
+    }
+
+    /** Reset to match-start defaults (red far=UP, red aud=DOWN, blue aud=DOWN, blue far=UP). */
+    public void resetCellStates() {
+        lastKnownState[0] = CellOrientation.UP;
+        lastKnownState[1] = CellOrientation.DOWN;
+        lastKnownState[2] = CellOrientation.DOWN;
+        lastKnownState[3] = CellOrientation.UP;
+        for (int i = 0; i < 4; i++) cellOrientationConfidence[i] = CONFIDENCE_MAX;
+    }
+
+    /** Initialize the camera and detector. Safe to call multiple times. */
     public void init() {
         close();
 
@@ -92,21 +124,26 @@ public final class Larplight {
                 .setDrawTagOutline(true);
 
         if (LarplightVisionConfig.FX > 0 && LarplightVisionConfig.FY > 0) {
-            pb.setLensIntrinsics(LarplightVisionConfig.FX, LarplightVisionConfig.FY, LarplightVisionConfig.CX, LarplightVisionConfig.CY);
+            pb.setLensIntrinsics(
+                    LarplightVisionConfig.FX, LarplightVisionConfig.FY,
+                    LarplightVisionConfig.CX, LarplightVisionConfig.CY);
         }
         processor = pb.build();
         processor.setDecimation(LarplightVisionConfig.DECIMATION);
 
         portal = new VisionPortal.Builder()
                 .setCamera(hardwareMap.get(WebcamName.class, LarplightVisionConfig.WEBCAM_NAME))
-                .setCameraResolution(new Size(LarplightVisionConfig.WIDTH, LarplightVisionConfig.HEIGHT))
-                .setStreamFormat(LarplightVisionConfig.USE_MJPEG ? VisionPortal.StreamFormat.MJPEG : VisionPortal.StreamFormat.YUY2)
+                .setCameraResolution(new android.util.Size(
+                        LarplightVisionConfig.WIDTH, LarplightVisionConfig.HEIGHT))
+                .setStreamFormat(LarplightVisionConfig.USE_MJPEG
+                        ? VisionPortal.StreamFormat.MJPEG : VisionPortal.StreamFormat.YUY2)
                 .enableLiveView(LarplightVisionConfig.LIVE_VIEW)
                 .addProcessor(processor)
                 .build();
 
         long end = System.currentTimeMillis() + 6000;
-        while (System.currentTimeMillis() < end && portal.getCameraState() != VisionPortal.CameraState.STREAMING) {
+        while (System.currentTimeMillis() < end
+                && portal.getCameraState() != VisionPortal.CameraState.STREAMING) {
             try { Thread.sleep(20); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
         }
         streaming = portal.getCameraState() == VisionPortal.CameraState.STREAMING;
@@ -114,6 +151,7 @@ public final class Larplight {
         applyControls();
     }
 
+    /** Stop the camera and release resources. Safe to call multiple times. */
     public void close() {
         if (portal != null) {
             try { portal.close(); } catch (RuntimeException ignored) { }
@@ -145,6 +183,9 @@ public final class Larplight {
         } catch (RuntimeException e) { note += "; gain error: " + e.getMessage(); }
     }
 
+    // ---------------- main loop ----------------
+
+    /** Poll for new detections and update state. Call every cycle. */
     public void update() {
         if (processor == null || portal == null) return;
         fps = portal.getFps();
@@ -165,6 +206,8 @@ public final class Larplight {
         }
     }
 
+    // ---------------- detection processing ----------------
+
     private void process(List<AprilTagClusterDetection> detections) {
         clusters.clear();
         botPose.valid = false;
@@ -176,6 +219,7 @@ public final class Larplight {
         double sinP = Math.sin(pitchRad);
         double camHeight = LarplightVisionConfig.CAM_HEIGHT_IN;
 
+        // inner class: one pose estimate from one cluster
         class PoseEst {
             final int cellIndex;
             final double robotX, robotY, robotHeading;
@@ -220,10 +264,12 @@ public final class Larplight {
                 double tagCamY = d.ftcPose.y;
                 double tagCamZ = d.ftcPose.z;
 
+                // camera -> robot (rotate by -pitch around X, add height)
                 double tagRobotX = tagCamX;
-                double tagRobotY = tagCamY * cosP - tagCamZ * sinP;
-                double tagRobotZ = tagCamY * sinP + tagCamZ * cosP + camHeight;
+                double tagRobotY = tagCamY * Math.cos(pitchRad) - tagCamZ * Math.sin(pitchRad);
+                double tagRobotZ = tagCamY * Math.sin(pitchRad) + tagCamZ * Math.cos(pitchRad) + camHeight;
 
+                // robot -> field (rotate by provisional heading)
                 double provisionalHeading = normalizeHeading(fp.heading - d.ftcPose.yaw);
                 double cosH = Math.cos(Math.toRadians(provisionalHeading));
                 double sinH = Math.sin(Math.toRadians(provisionalHeading));
@@ -245,6 +291,7 @@ public final class Larplight {
             clusters.add(c);
         }
 
+        // ---- cluster consistency: keep poses that agree with their cell's median ----
         List<PoseEst> filteredPoses = new ArrayList<>();
         List<PoseEst>[] byCell = new List[4];
         for (int i = 0; i < 4; i++) byCell[i] = new ArrayList<>();
@@ -263,7 +310,8 @@ public final class Larplight {
             for (PoseEst pe : cellPoses) {
                 double dist = Math.hypot(pe.robotX - medX, pe.robotY - medY);
                 double hDiff = Math.abs(normalizeHeading(pe.robotHeading - medH));
-                if (dist <= LarplightVisionConfig.CLUSTER_CONSISTENCY_IN && hDiff <= LarplightVisionConfig.CLUSTER_HEADING_DEG) {
+                if (dist <= LarplightVisionConfig.CLUSTER_CONSISTENCY_IN
+                        && hDiff <= LarplightVisionConfig.CLUSTER_HEADING_DEG) {
                     filteredPoses.add(pe);
                 } else {
                     pe.clusterRef.note = "cluster outlier";
@@ -271,13 +319,21 @@ public final class Larplight {
             }
         }
 
+        // ---- cross-cell validation: red cells ~36" apart, blue cells ~36" apart ----
         if (filteredPoses.size() >= 2) {
             double redMinY = Double.MAX_VALUE, redMaxY = -Double.MAX_VALUE;
             double blueMinY = Double.MAX_VALUE, blueMaxY = -Double.MAX_VALUE;
             int redCount = 0, blueCount = 0;
             for (PoseEst pe : filteredPoses) {
-                if (pe.cellIndex <= 1) { redMinY = Math.min(redMinY, pe.robotY); redMaxY = Math.max(redMaxY, pe.robotY); redCount++; }
-                else { blueMinY = Math.min(blueMinY, pe.robotY); blueMaxY = Math.max(blueMaxY, pe.robotY); blueCount++; }
+                if (pe.cellIndex <= 1) {
+                    redMinY = Math.min(redMinY, pe.robotY);
+                    redMaxY = Math.max(redMaxY, pe.robotY);
+                    redCount++;
+                } else {
+                    blueMinY = Math.min(blueMinY, pe.robotY);
+                    blueMaxY = Math.max(blueMaxY, pe.robotY);
+                    blueCount++;
+                }
             }
             if (redCount >= 2 && (redMaxY - redMinY) > LarplightVisionConfig.CROSS_CELL_DY_MAX_IN) {
                 filteredPoses.removeIf(pe -> pe.cellIndex <= 1);
@@ -287,6 +343,7 @@ public final class Larplight {
             }
         }
 
+        // ---- weighted average (EMA) with vector heading blend ----
         if (!filteredPoses.isEmpty()) {
             double sumWX = 0, sumWY = 0, sumWSin = 0, sumWCos = 0, sumW = 0;
             for (PoseEst pe : filteredPoses) {
@@ -322,8 +379,10 @@ public final class Larplight {
             botPose.clusterCount = filteredPoses.size();
         }
 
+        // cell orientation tracking
         updateCellStates(detections);
 
+        // pick nearest valid cluster as primary target
         Cluster chosen = null;
         for (Cluster c : clusters) {
             if (!c.valid) continue;
@@ -344,7 +403,7 @@ public final class Larplight {
         botPose.clusterCount = 0;
     }
 
-    // ---- Cell state tracking with hysteresis ----
+    // ---------------- cell orientation tracking (hysteresis + seesaw) ----------------
 
     private void updateCellStates(List<AprilTagClusterDetection> detections) {
         boolean[] cellVisible = new boolean[4];
@@ -370,7 +429,8 @@ public final class Larplight {
             } else if (!cellVisible[cell]) {
                 int opp = OPPOSITE_CELL[cell];
                 if (cellVisible[opp] && detectedOrientation[opp] != null) {
-                    CellOrientation inferred = (detectedOrientation[opp] == CellOrientation.UP) ? CellOrientation.DOWN : CellOrientation.UP;
+                    CellOrientation inferred = (detectedOrientation[opp] == CellOrientation.UP)
+                            ? CellOrientation.DOWN : CellOrientation.UP;
                     if (lastKnownState[cell] == inferred) {
                         cellOrientationConfidence[cell] = CONFIDENCE_MAX;
                     } else {
@@ -385,15 +445,15 @@ public final class Larplight {
         }
     }
 
-    // ---- Public API ----
+    // ---------------- public API ----------------
 
-    /** @return UP if cell is scorable (upright), DOWN if tilted away, or last known state */
+    /** @return UP if cell is scorable (upright), DOWN if tilted away, or last known state. */
     public CellOrientation getCellOrientation(int cellIndex) {
         if (cellIndex < 0 || cellIndex >= 4) return CellOrientation.DOWN;
         return lastKnownState[cellIndex];
     }
 
-    /** @param tagIds the 4 tag IDs on a cell (e.g., {0,1,2,3} for red far) */
+    /** @param tagIds the 4 tag IDs on a cell (e.g., {30,31,32,33} for red far). */
     public CellOrientation getCellOrientationByTags(int... tagIds) {
         if (tagIds == null || tagIds.length == 0) return CellOrientation.DOWN;
         int cell = -1;
@@ -409,12 +469,12 @@ public final class Larplight {
         return lastKnownState.clone();
     }
 
-    /** @return true if the specified cell is upright (scorable) */
+    /** @return true if the specified cell is upright (scorable). */
     public boolean isCellUpright(int cellIndex) {
         return getCellOrientation(cellIndex) == CellOrientation.UP;
     }
 
-    /** @return the best upright (scorable) cluster for scoring, or null */
+    /** @return the best upright (scorable) cluster for scoring, or null. */
     public Cluster getBestScoringCluster() {
         Cluster best = null;
         for (Cluster c : clusters) {
@@ -424,13 +484,13 @@ public final class Larplight {
         return best;
     }
 
-    /** @return true if any cell is currently upright (scorable) */
+    /** @return true if any cell is currently upright (scorable). */
     public boolean hasAnyUprightCell() {
         for (Cluster c : clusters) if (c.valid && c.upright) return true;
         return false;
     }
 
-    /** @return list of cell indices that are upright (scorable) */
+    /** @return list of cell indices that are upright (scorable). */
     public int[] getUprightCells() {
         int count = 0;
         for (Cluster c : clusters) if (c.valid && c.upright) count++;
@@ -440,28 +500,48 @@ public final class Larplight {
         return result;
     }
 
-    /** @return robot pose relative to a specific cell (x forward, y right, heading), or null if not visible */
+    /**
+     * Get the tag IDs of the upright (scorable) cell for a given alliance.
+     * @param alliance "red" or "blue" (case-insensitive)
+     * @return int[4] with the 4 tag IDs of the upright cell, or null if none/unknown
+     */
+    public int[] getUprightCellTagsForAlliance(String alliance) {
+        if (alliance == null) return null;
+        String a = alliance.toLowerCase();
+        int targetCell = -1;
+        if ("red".equals(a)) {
+            targetCell = getCellOrientation(0) == CellOrientation.UP ? 0 : 1;
+        } else if ("blue".equals(a)) {
+            targetCell = getCellOrientation(3) == CellOrientation.UP ? 3 : 2;
+        } else {
+            return null;
+        }
+        ClusterPose fp = FieldMap.getCluster(targetCell);
+        return fp != null ? fp.tagIds : null;
+    }
+
+    /** @return robot pose relative to a specific cell (x forward, y right, heading), or null. */
     public double[] getRobotPoseToCell(int cellIndex) {
         Cluster c = getCluster(cellIndex);
         if (c == null || !c.valid) return null;
         return new double[]{c.robotX, c.robotY, c.robotHeading};
     }
 
-    /** @return true if robot is aligned with cell within tolerances (degrees) */
+    /** @return true if robot is aligned with cell within tolerances (degrees). */
     public boolean isAlignedWithCell(int cellIndex, double txTolDeg, double tyTolDeg) {
         Cluster c = getCluster(cellIndex);
         if (c == null || !c.valid) return false;
         return Math.abs(c.tx) <= txTolDeg && Math.abs(c.ty) <= tyTolDeg;
     }
 
-    /** @return heading error (deg) to face cell directly, or Double.NaN if not visible */
+    /** @return heading error (deg) to face cell directly, or Double.NaN if not visible. */
     public double getCellAngleError(int cellIndex) {
         Cluster c = getCluster(cellIndex);
         if (c == null || !c.valid) return Double.NaN;
         return normalizeHeading(-c.robotHeading);
     }
 
-    /** @return list of all valid clusters */
+    /** @return list of all valid clusters. */
     public Cluster[] getAllValidClusters() {
         int count = 0;
         for (Cluster c : clusters) if (c.valid) count++;
@@ -471,12 +551,12 @@ public final class Larplight {
         return result;
     }
 
-    /** @return whether we have a fresh frame this cycle */
+    /** @return whether we have a fresh frame this cycle. */
     public boolean hasFreshFrame() {
         return processor != null && processor.getDetections() != null;
     }
 
-    /** @return the nearest valid cluster for aiming, or null */
+    /** @return the nearest valid cluster for aiming, or null. */
     public Cluster getNearestCluster() {
         Cluster best = null;
         for (Cluster c : clusters) {
@@ -486,19 +566,19 @@ public final class Larplight {
         return best;
     }
 
-    /** @return cluster for specific cell index, or null if not visible */
+    /** @return cluster for specific cell index, or null if not visible. */
     public Cluster getCluster(int cellIndex) {
         for (Cluster c : clusters) if (c.cellIndex == cellIndex && c.valid) return c;
         return null;
     }
 
-    /** @return distance to cell in inches, or -1 if not visible */
+    /** @return distance to cell in inches, or -1 if not visible. */
     public double getCellDistance(int cellIndex) {
         Cluster c = getCluster(cellIndex);
         return c != null ? c.rangeIn : -1;
     }
 
-    // ---- Camera controls ----
+    // ---------------- camera controls ----------------
 
     public void setExposureMs(double ms) {
         if (!streaming || portal == null) return;
@@ -536,10 +616,13 @@ public final class Larplight {
         if (portal != null) portal.saveNextFrameRaw(name);
     }
 
+    // ---------------- telemetry ----------------
+
     public void addTelemetry(Telemetry t) {
         t.addLine(String.format(Locale.US, "CAM %s %dx%d %s fps=%.1f exp=%s gain=%s",
                 portal == null ? "NOT_BUILT" : portal.getCameraState(),
-                LarplightVisionConfig.WIDTH, LarplightVisionConfig.HEIGHT, LarplightVisionConfig.USE_MJPEG ? "MJPEG" : "YUY2", fps,
+                LarplightVisionConfig.WIDTH, LarplightVisionConfig.HEIGHT,
+                LarplightVisionConfig.USE_MJPEG ? "MJPEG" : "YUY2", fps,
                 Double.isNaN(exposureMs) ? "?" : String.format(Locale.US, "%.0f", exposureMs),
                 gain < 0 ? "?" : gain));
         t.addLine(String.format(Locale.US, "calib %s frames %d",
@@ -568,7 +651,7 @@ public final class Larplight {
         if (clusters.isEmpty()) t.addLine("(no clusters)");
     }
 
-    // ---- Helpers ----
+    // ---------------- helpers ----------------
 
     private static double normalizeHeading(double h) {
         while (h <= -180) h += 360;
@@ -579,7 +662,9 @@ public final class Larplight {
     private static double median(double[] arr) {
         if (arr.length == 0) return 0;
         java.util.Arrays.sort(arr);
-        return arr.length % 2 == 0 ? (arr[arr.length/2 - 1] + arr[arr.length/2]) / 2.0 : arr[arr.length/2];
+        return arr.length % 2 == 0
+                ? (arr[arr.length / 2 - 1] + arr[arr.length / 2]) / 2.0
+                : arr[arr.length / 2];
     }
 
     private static double medianAngle(double[] arr) {
