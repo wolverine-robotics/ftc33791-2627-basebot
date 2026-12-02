@@ -16,7 +16,7 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
 import org.firstinspires.ftc.vision.apriltag.AprilTagGameDatabase;
 import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
-import org.firstinspires.ftc.teamcode.vision.VisionConfig;
+import org.firstinspires.ftc.teamcode.vision.LarplightVisionConfig;
 import org.firstinspires.ftc.teamcode.vision.FieldMap.ClusterPose;
 
 import java.util.ArrayList;
@@ -86,22 +86,22 @@ public final class Larplight {
         AprilTagProcessor.Builder pb = new AprilTagProcessor.Builder()
                 .setTagLibrary(AprilTagGameDatabase.getCurrentGameTagLibrary())
                 .setOutputUnits(DistanceUnit.INCH, AngleUnit.DEGREES)
-                .setNumThreads(VisionConfig.THREADS)
+                .setNumThreads(LarplightVisionConfig.THREADS)
                 .setDrawAxes(true)
                 .setDrawTagID(true)
                 .setDrawTagOutline(true);
 
-        if (VisionConfig.FX > 0 && VisionConfig.FY > 0) {
-            pb.setLensIntrinsics(VisionConfig.FX, VisionConfig.FY, VisionConfig.CX, VisionConfig.CY);
+        if (LarplightVisionConfig.FX > 0 && LarplightVisionConfig.FY > 0) {
+            pb.setLensIntrinsics(LarplightVisionConfig.FX, LarplightVisionConfig.FY, LarplightVisionConfig.CX, LarplightVisionConfig.CY);
         }
         processor = pb.build();
-        processor.setDecimation(VisionConfig.DECIMATION);
+        processor.setDecimation(LarplightVisionConfig.DECIMATION);
 
         portal = new VisionPortal.Builder()
-                .setCamera(hardwareMap.get(WebcamName.class, VisionConfig.WEBCAM_NAME))
-                .setCameraResolution(new Size(VisionConfig.WIDTH, VisionConfig.HEIGHT))
-                .setStreamFormat(VisionConfig.USE_MJPEG ? VisionPortal.StreamFormat.MJPEG : VisionPortal.StreamFormat.YUY2)
-                .enableLiveView(VisionConfig.LIVE_VIEW)
+                .setCamera(hardwareMap.get(WebcamName.class, LarplightVisionConfig.WEBCAM_NAME))
+                .setCameraResolution(new Size(LarplightVisionConfig.WIDTH, LarplightVisionConfig.HEIGHT))
+                .setStreamFormat(LarplightVisionConfig.USE_MJPEG ? VisionPortal.StreamFormat.MJPEG : VisionPortal.StreamFormat.YUY2)
+                .enableLiveView(LarplightVisionConfig.LIVE_VIEW)
                 .addProcessor(processor)
                 .build();
 
@@ -132,7 +132,7 @@ public final class Larplight {
         try {
             ExposureControl ec = portal.getCameraControl(ExposureControl.class);
             if (ec != null && ec.isExposureSupported()) {
-                if (VisionConfig.EXPOSURE_MS > 0) setExposureMs(VisionConfig.EXPOSURE_MS);
+                if (LarplightVisionConfig.EXPOSURE_MS > 0) setExposureMs(LarplightVisionConfig.EXPOSURE_MS);
                 else exposureMs = ec.getExposure(TimeUnit.MILLISECONDS);
             } else note = "exposure control not supported";
         } catch (RuntimeException e) { note = "exposure error: " + e.getMessage(); }
@@ -140,7 +140,7 @@ public final class Larplight {
             GainControl gc = portal.getCameraControl(GainControl.class);
             if (gc != null) {
                 gain = gc.getGain();
-                if (VisionConfig.GAIN >= 0) setGain(VisionConfig.GAIN);
+                if (LarplightVisionConfig.GAIN >= 0) setGain(LarplightVisionConfig.GAIN);
             } else note += "; gain control not supported";
         } catch (RuntimeException e) { note += "; gain error: " + e.getMessage(); }
     }
@@ -160,7 +160,7 @@ public final class Larplight {
                 frames++;
                 process(fresh);
             }
-        } else if ((now - lastFrameNanos) / 1e6 > VisionConfig.STALE_MS) {
+        } else if ((now - lastFrameNanos) / 1e6 > LarplightVisionConfig.STALE_MS) {
             clearTarget();
         }
     }
@@ -171,10 +171,10 @@ public final class Larplight {
         botPose.clusterCount = 0;
         botPose.timestamp = System.currentTimeMillis();
 
-        double pitchRad = Math.toRadians(-VisionConfig.CAM_PITCH_DEG);
+        double pitchRad = Math.toRadians(-LarplightVisionConfig.CAM_PITCH_DEG);
         double cosP = Math.cos(pitchRad);
         double sinP = Math.sin(pitchRad);
-        double camHeight = VisionConfig.CAM_HEIGHT_IN;
+        double camHeight = LarplightVisionConfig.CAM_HEIGHT_IN;
 
         class PoseEst {
             final int cellIndex;
@@ -263,7 +263,7 @@ public final class Larplight {
             for (PoseEst pe : cellPoses) {
                 double dist = Math.hypot(pe.robotX - medX, pe.robotY - medY);
                 double hDiff = Math.abs(normalizeHeading(pe.robotHeading - medH));
-                if (dist <= VisionConfig.CLUSTER_CONSISTENCY_IN && hDiff <= VisionConfig.CLUSTER_HEADING_DEG) {
+                if (dist <= LarplightVisionConfig.CLUSTER_CONSISTENCY_IN && hDiff <= LarplightVisionConfig.CLUSTER_HEADING_DEG) {
                     filteredPoses.add(pe);
                 } else {
                     pe.clusterRef.note = "cluster outlier";
@@ -279,10 +279,10 @@ public final class Larplight {
                 if (pe.cellIndex <= 1) { redMinY = Math.min(redMinY, pe.robotY); redMaxY = Math.max(redMaxY, pe.robotY); redCount++; }
                 else { blueMinY = Math.min(blueMinY, pe.robotY); blueMaxY = Math.max(blueMaxY, pe.robotY); blueCount++; }
             }
-            if (redCount >= 2 && (redMaxY - redMinY) > VisionConfig.CROSS_CELL_DY_MAX_IN) {
+            if (redCount >= 2 && (redMaxY - redMinY) > LarplightVisionConfig.CROSS_CELL_DY_MAX_IN) {
                 filteredPoses.removeIf(pe -> pe.cellIndex <= 1);
             }
-            if (blueCount >= 2 && (blueMaxY - blueMinY) > VisionConfig.CROSS_CELL_DY_MAX_IN) {
+            if (blueCount >= 2 && (blueMaxY - blueMinY) > LarplightVisionConfig.CROSS_CELL_DY_MAX_IN) {
                 filteredPoses.removeIf(pe -> pe.cellIndex >= 2);
             }
         }
@@ -300,7 +300,7 @@ public final class Larplight {
             double newY = sumWY / sumW;
             double newH = Math.toDegrees(Math.atan2(sumWSin / sumW, sumWCos / sumW));
 
-            double alpha = VisionConfig.SMOOTHING_ALPHA;
+            double alpha = LarplightVisionConfig.SMOOTHING_ALPHA;
             if (botPose.valid) {
                 botPose.x = alpha * newX + (1 - alpha) * botPose.x;
                 botPose.y = alpha * newY + (1 - alpha) * botPose.y;
@@ -514,7 +514,7 @@ public final class Larplight {
     }
 
     public void adjustExposureMs(double delta) {
-        setExposureMs((Double.isNaN(exposureMs) ? VisionConfig.EXPOSURE_MS : exposureMs) + delta);
+        setExposureMs((Double.isNaN(exposureMs) ? LarplightVisionConfig.EXPOSURE_MS : exposureMs) + delta);
     }
 
     public void setGain(int g) {
@@ -539,11 +539,11 @@ public final class Larplight {
     public void addTelemetry(Telemetry t) {
         t.addLine(String.format(Locale.US, "CAM %s %dx%d %s fps=%.1f exp=%s gain=%s",
                 portal == null ? "NOT_BUILT" : portal.getCameraState(),
-                VisionConfig.WIDTH, VisionConfig.HEIGHT, VisionConfig.USE_MJPEG ? "MJPEG" : "YUY2", fps,
+                LarplightVisionConfig.WIDTH, LarplightVisionConfig.HEIGHT, LarplightVisionConfig.USE_MJPEG ? "MJPEG" : "YUY2", fps,
                 Double.isNaN(exposureMs) ? "?" : String.format(Locale.US, "%.0f", exposureMs),
                 gain < 0 ? "?" : gain));
         t.addLine(String.format(Locale.US, "calib %s frames %d",
-                (VisionConfig.FX > 0 ? "custom" : "default"), frames));
+                (LarplightVisionConfig.FX > 0 ? "custom" : "default"), frames));
         if (!note.isEmpty()) t.addLine("note: " + note);
 
         t.addLine("OUTPUTS");

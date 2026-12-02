@@ -1,12 +1,12 @@
 package org.firstinspires.ftc.teamcode.vision;
 
-public final class VisionConfig {
-    private VisionConfig() {}
+public final class LarplightVisionConfig {
+    private LarplightVisionConfig() {}
 
-    // Camera
-    public static String WEBCAM_NAME = "Webcam 1";
-    public static int WIDTH = 640;
-    public static int HEIGHT = 480;
+// Camera
+    public static String WEBCAM_NAME = "LarpLight"; // aka arducam UC852 REVA
+    public static int WIDTH = 1280;
+    public static int HEIGHT = 800;
     public static boolean USE_MJPEG = true;
     public static boolean LIVE_VIEW = true;
     public static double EXPOSURE_MS = 6.0;
@@ -20,8 +20,8 @@ public final class VisionConfig {
     public static float DECIMATION = 2.0f;
     public static int THREADS = 3;
 
-    // Calibration
-    public static double FX = 0, FY = 0, CX = 0, CY = 0;
+    // Calibration (FIX_K1_K2_K3 model, 10 frames, 28mm checkerboard, 1280x800, reproj error 0.317 px)
+    public static double FX = 595.8569, FY = 614.3948, CX = 766.5500, CY = 397.7143;
 
     // Filtering
     public static double MIN_DECISION_MARGIN = 20.0;
