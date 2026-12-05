@@ -144,7 +144,7 @@ public class TeleOp2627v1 extends LinearOpMode {
                         lastAim.distanceInches, lastAim.turretErrorDeg, lastAim.hoodAngleDeg);
             }
             telemetry.addData("Shooter", "tgt %d avg %d", (int) shooterTargetVel, avgShooterVel());
-            telemetry.addData("AprilTag", "id %d", latestTag != null ? latestTag.id : -1);
+//            telemetry.addData("AprilTag", "id %d", latestTag != null ? latestTag.id : -1);
             if (prism != null) {
                 float[] hsv = new float[3];
                 Color.colorToHSV(prism.getNormalizedColors().toColor(), hsv);
@@ -323,12 +323,12 @@ public class TeleOp2627v1 extends LinearOpMode {
 
     private void updateAprilTag() {
         latestTag = null;
-        for (AprilTagDetection det : aprilTag.getDetections()) {
-            if (det.metadata != null && det.robotPose != null) {
-                latestTag = det;
-                break;
-            }
-        }
+//        for (AprilTagDetection det : aprilTag.getDetections()) {
+//            if (det.metadata != null && det.robotPose != null) {
+//                latestTag = det;
+//                break;
+//            }
+//        }
     }
 
     private void applyAprilTagToPinpoint() {
@@ -382,7 +382,7 @@ public class TeleOp2627v1 extends LinearOpMode {
         return BioBuzzConstants.BREAK_BEAM_TRIPPED_WHEN_HIGH ? raw : !raw;
     }
 
-    /** Field-centric mecanum — same as {@link Teleop_Basebotv2#fieldCentric}. */
+//    /** Field-centric mecanum — same as {@link Teleop_Basebotv2#fieldCentric}. */
     private void fieldCentric(double y, double x, double rx, double heading) {
         fl.setDirection(DcMotor.Direction.REVERSE);
         fr.setDirection(DcMotor.Direction.FORWARD);
