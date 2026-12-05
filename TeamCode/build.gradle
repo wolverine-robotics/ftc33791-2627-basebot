@@ -11,24 +11,23 @@
 
 // Custom definitions may go here
 
-// Include common definitions from above.
-apply from: '../build.common.gradle'
-apply from: '../build.dependencies.gradle'
-// there should be 2 or 3 more lines that start with 'apply plugin:' here
-apply plugin: 'dev.frozenmilk.sinister.sloth.load'
-
-
 buildscript {
     repositories {
         mavenCentral()
+        google()
         maven {
-            url "https://repo.dairy.foundation/releases"
+            url = 'https://repo.dairy.foundation/releases'
         }
     }
     dependencies {
-        classpath "dev.frozenmilk:Load:0.2.4"
+        classpath 'dev.frozenmilk:Load:0.2.4'
     }
 }
+
+// Include common definitions from above.
+apply from: '../build.common.gradle'
+apply from: '../build.dependencies.gradle'
+apply plugin: 'dev.frozenmilk.sinister.sloth.load'
 
 android {
      namespace = 'org.firstinspires.ftc.teamcode'
@@ -40,11 +39,8 @@ android {
      sourceSets {
          main {
              java {
-                 exclude 'org/firstinspires/ftc/teamcode/TeleOp2627v1.java'
-                 exclude 'org/firstinspires/ftc/teamcode/BioBuzzConstants.java'
+                 // WIP / optional auto — enable when ready to run on robot
                  exclude 'org/firstinspires/ftc/teamcode/Auto2627SamplePickup.java'
-                 exclude 'org/firstinspires/ftc/teamcode/Tune2627.java'
-                 exclude 'org/firstinspires/ftc/teamcode/ProgrammingRig2627.java'
              }
          }
      }
@@ -73,20 +69,5 @@ dependencies {
     // SolversLib
     implementation "org.solverslib:core:SNAPSHOT-7cdcc66" // core
 
-    implementation "com.acmerobotics.dashboard:dashboard:0.4.17" // FTC Dashboard
-
-    implementation("dev.frozenmilk.sinister:Sloth:0.2.4") //Sloth
-}
-
-buildscript {
-    repositories {
-        mavenCentral()
-        google()
-        maven {
-            url "https://repo.dairy.foundation/releases"
-        }
-    }
-    dependencies {
-        classpath "dev.frozenmilk:Load:0.2.4"
-    }
+    implementation 'dev.frozenmilk.sinister:Sloth:0.2.4'
 }

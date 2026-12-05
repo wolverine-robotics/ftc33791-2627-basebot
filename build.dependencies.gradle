@@ -22,8 +22,8 @@ dependencies {
     implementation 'com.pedropathing:revhub:3.0.2'
     implementation 'com.pedropathing:tuning:1.0.3'
 
-    // Panels Dashboard
-    implementation "com.bylazar:fullpanels:1.0.6"
+    // Panels (1.0.16+ includes Sloth-aware config refresh)
+    implementation "com.bylazar:fullpanels:1.0.20"
 
     //noinspection GradleDependency
     implementation 'androidx.appcompat:appcompat:1.2.0'
