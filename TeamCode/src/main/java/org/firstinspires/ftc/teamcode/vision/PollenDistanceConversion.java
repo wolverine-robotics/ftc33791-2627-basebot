@@ -38,7 +38,7 @@ public class PollenDistanceConversion {
         /** Camera position relative to the output origin: right (+), inches. */
         public double cameraOffsetRightIn = 0.0;
         /** Camera position relative to the output origin: forward (+), inches. Calibrated (see class note). */
-        public double cameraOffsetForwardIn = -6.76;
+        public double cameraOffsetForwardIn = -1.76;
         /** Added to reported tx / ty (only needed if you later change the crosshair instead of refitting). */
         public double txOffsetDeg = 0.0;
         public double tyOffsetDeg = 0.0;

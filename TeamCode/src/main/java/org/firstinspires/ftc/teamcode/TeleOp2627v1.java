@@ -68,7 +68,7 @@ public class TeleOp2627v1 extends LinearOpMode {
         initAprilTag();
 
         gamepad = new Gamepad();
-        telemetry.addData("Alliance", "RED (touchpad = toggle)");
+        telemetry.addLine("Alliance: RED (touchpad = toggle)");
         if (hasEndOfAutoPose) {
             telemetry.addData("Auto pose", "(%.1f, %.1f) %.1f°",
                     endOfAutoXIn, endOfAutoYIn, endOfAutoHeadingDeg);
@@ -80,27 +80,46 @@ public class TeleOp2627v1 extends LinearOpMode {
         runtime.reset();
 
         if (hasEndOfAutoPose) {
-            pinpoint.setPosition(new Pose2D(
-                    DistanceUnit.INCH, endOfAutoXIn, endOfAutoYIn,
-                    AngleUnit.DEGREES, endOfAutoHeadingDeg));
+            if (pinpoint != null) {
+                try {
+                    pinpoint.setPosition(new Pose2D(
+                            DistanceUnit.INCH, endOfAutoXIn, endOfAutoYIn,
+                            AngleUnit.DEGREES, endOfAutoHeadingDeg));
+                } catch (Exception e) { telemetry.addLine("Pinpoint setPose error: " + e.getMessage()); }
+            }
         }
 
         while (opModeIsActive()) {
             gamepad.copy(gamepad1);
-            pinpoint.update();
-            updateAprilTag();
+
+            // Safe pinpoint update
+            if (pinpoint != null) {
+                try { pinpoint.update(); } catch (Exception e) { telemetry.addLine("Pinpoint error: " + e.getMessage()); pinpoint = null; }
+            }
+
+            // Safe AprilTag update
+            try { updateAprilTag(); } catch (Exception e) { telemetry.addLine("AprilTag loop error: " + e.getMessage()); }
 
             if (gamepad.touchpadWasPressed()) {
                 redAlliance = !redAlliance;
             }
 
-            double heading = pinpoint.getHeading(AngleUnit.RADIANS);
+            double heading = 0;
+            if (pinpoint != null) {
+                try { heading = pinpoint.getHeading(AngleUnit.RADIANS); } catch (Exception e) { heading = 0; pinpoint = null; }
+            }
 
             if (gamepad.cross || gamepad.right_bumper) {
-                lastAim = solveAim(redAlliance);
-                applyAim(lastAim);
-                if (gamepad.right_bumper) {
-                    shooterTargetVel = predictShooterVelocity(lastAim.distanceInches) + BioBuzzConstants.SHOOTER_PLUS;
+                if (pinpoint != null) {
+                    try {
+                        lastAim = solveAim(redAlliance);
+                        applyAim(lastAim);
+                        if (gamepad.right_bumper) {
+                            shooterTargetVel = predictShooterVelocity(lastAim.distanceInches) + BioBuzzConstants.SHOOTER_PLUS;
+                        }
+                    } catch (Exception e) { telemetry.addLine("Aim error: " + e.getMessage()); }
+                } else {
+                    stopTurret();
                 }
             } else {
                 stopTurret();
@@ -116,11 +135,13 @@ public class TeleOp2627v1 extends LinearOpMode {
             }
 
             if (gamepad.optionsWasPressed()) {
-                pinpoint.resetPosAndIMU();
+                if (pinpoint != null) {
+                    try { pinpoint.resetPosAndIMU(); } catch (Exception e) { telemetry.addLine("Pinpoint reset error: " + e.getMessage()); }
+                }
                 sleep(250);
             }
             if (gamepad.shareWasPressed()) {
-                applyAprilTagToPinpoint();
+                try { applyAprilTagToPinpoint(); } catch (Exception e) { telemetry.addLine("AprilTag apply error: " + e.getMessage()); }
             }
             if (gamepad.squareWasPressed() && blocker != null) {
                 blockerClosed = !blockerClosed;
@@ -144,7 +165,6 @@ public class TeleOp2627v1 extends LinearOpMode {
                         lastAim.distanceInches, lastAim.turretErrorDeg, lastAim.hoodAngleDeg);
             }
             telemetry.addData("Shooter", "tgt %d avg %d", (int) shooterTargetVel, avgShooterVel());
-//            telemetry.addData("AprilTag", "id %d", latestTag != null ? latestTag.id : -1);
             if (prism != null) {
                 float[] hsv = new float[3];
                 Color.colorToHSV(prism.getNormalizedColors().toColor(), hsv);
@@ -153,20 +173,18 @@ public class TeleOp2627v1 extends LinearOpMode {
             if (breakBeamFront != null) {
                 telemetry.addData("Front beam", isFrontBeamBroken() ? "broken" : "clear");
             }
+            telemetry.addData("Pinpoint", pinpoint != null ? "OK" : "DISCONNECTED");
+            telemetry.addData("Vision", visionPortal != null ? "OK" : "DISCONNECTED");
             telemetry.update();
         }
 
         stopShooter();
         stopTurret();
-        visionPortal.close();
+        if (visionPortal != null) visionPortal.close();
     }
 
-    /** Shared with auto — same 4-bar setup as {@code pedroPathing.Constants}. */
-    public static void configurePinpoint(GoBildaPinpointDriver pinpoint) {
-        pinpoint.setOffsets(
-                BioBuzzConstants.PINPOINT_X_OFFSET_MM,
-                BioBuzzConstants.PINPOINT_Y_OFFSET_MM,
-                DistanceUnit.MM);
+    private void configurePinpoint(GoBildaPinpointDriver pinpoint) {
+        pinpoint.setOffsets(BioBuzzConstants.PINPOINT_X_OFFSET_MM, BioBuzzConstants.PINPOINT_Y_OFFSET_MM, DistanceUnit.MM);
         pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
         pinpoint.setEncoderDirections(
                 GoBildaPinpointDriver.EncoderDirection.FORWARD,
@@ -225,13 +243,21 @@ public class TeleOp2627v1 extends LinearOpMode {
     }
 
     private void initAprilTag() {
-        Position camPos = new Position(DistanceUnit.INCH, 0, 0, 0, 0);
-        YawPitchRollAngles camOri = new YawPitchRollAngles(AngleUnit.DEGREES, 0, -90, 0, 0);
-        aprilTag = new AprilTagProcessor.Builder().setCameraPose(camPos, camOri).build();
-        visionPortal = new VisionPortal.Builder()
-                .setCamera(hardwareMap.get(WebcamName.class, BioBuzzConstants.WEBCAM))
-                .addProcessor(aprilTag)
-                .build();
+        try {
+            Position camPos = new Position(DistanceUnit.INCH, 0, 0, 0, 0);
+            YawPitchRollAngles camOri = new YawPitchRollAngles(AngleUnit.DEGREES, 0, -90, 0, 0);
+            aprilTag = new AprilTagProcessor.Builder().setCameraPose(camPos, camOri).build();
+            visionPortal = new VisionPortal.Builder()
+                    .setCamera(hardwareMap.get(WebcamName.class, BioBuzzConstants.WEBCAM))
+                    .addProcessor(aprilTag)
+                    .build();
+            telemetry.addLine("VisionPortal: STARTED");
+        } catch (Exception e) {
+            telemetry.addLine("VisionPortal FAILED: " + e.getMessage());
+            telemetry.update();
+            aprilTag = null;
+            visionPortal = null;
+        }
     }
 
     private static class AimSolution {
@@ -239,6 +265,7 @@ public class TeleOp2627v1 extends LinearOpMode {
     }
 
     private AimSolution solveAim(boolean red) {
+        if (pinpoint == null) return new AimSolution();
         double rx = pinpoint.getPosition().getX(DistanceUnit.INCH);
         double ry = pinpoint.getPosition().getY(DistanceUnit.INCH);
         double hx = red ? BioBuzzConstants.HIVE_RED_X : BioBuzzConstants.HIVE_BLUE_X;
@@ -322,21 +349,30 @@ public class TeleOp2627v1 extends LinearOpMode {
     }
 
     private void updateAprilTag() {
-        latestTag = null;
-//        for (AprilTagDetection det : aprilTag.getDetections()) {
-//            if (det.metadata != null && det.robotPose != null) {
-//                latestTag = det;
-//                break;
-//            }
-//        }
+        if (aprilTag == null || visionPortal == null) return;
+        try {
+            latestTag = null;
+            for (AprilTagDetection det : aprilTag.getDetections()) {
+                if (det.ftcPose != null) {
+                    latestTag = det;
+                    break;
+                }
+            }
+        } catch (Exception e) {
+            telemetry.addLine("AprilTag update error: " + e.getMessage());
+        }
     }
 
     private void applyAprilTagToPinpoint() {
-        if (latestTag == null) return;
-        double x = latestTag.robotPose.getPosition().x;
-        double y = latestTag.robotPose.getPosition().y;
-        double yaw = latestTag.robotPose.getOrientation().getYaw(AngleUnit.DEGREES);
-        pinpoint.setPosition(new Pose2D(DistanceUnit.INCH, x, y, AngleUnit.DEGREES, yaw));
+        if (latestTag == null || pinpoint == null) return;
+        try {
+            double x = latestTag.robotPose.getPosition().x;
+            double y = latestTag.robotPose.getPosition().y;
+            double yaw = latestTag.robotPose.getOrientation().getYaw(AngleUnit.DEGREES);
+            pinpoint.setPosition(new Pose2D(DistanceUnit.INCH, x, y, AngleUnit.DEGREES, yaw));
+        } catch (Exception e) {
+            telemetry.addLine("AprilTag apply error: " + e.getMessage());
+        }
     }
 
     private void handleIntakeIndex() {
@@ -378,11 +414,11 @@ public class TeleOp2627v1 extends LinearOpMode {
     }
 
     private boolean isFrontBeamBroken() {
+        if (breakBeamFront == null) return false;
         boolean raw = breakBeamFront.getState();
         return BioBuzzConstants.BREAK_BEAM_TRIPPED_WHEN_HIGH ? raw : !raw;
     }
 
-//    /** Field-centric mecanum — same as {@link Teleop_Basebotv2#fieldCentric}. */
     private void fieldCentric(double y, double x, double rx, double heading) {
         fl.setDirection(DcMotor.Direction.REVERSE);
         fr.setDirection(DcMotor.Direction.FORWARD);
