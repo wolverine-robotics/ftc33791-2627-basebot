@@ -10,17 +10,13 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
-import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
-
-import org.firstinspires.ftc.teamcode.BioBuzzConstants;
-import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
 
 /**
  * Drivetrain tuner — tests all 4 drivetrain motors with field-centric drive.
  * Left stick = translation, right stick = rotation.
  */
-@TeleOp(name = "Tune2627", group = "Tuning")
-public class Tune2627 extends LinearOpMode {
+@TeleOp(name = "Tune2627v1", group = "Tuning")
+public class Tune2627v1 extends LinearOpMode {
 
     private DcMotorEx fl, fr, bl, br;
     private GoBildaPinpointDriver pinpoint;
